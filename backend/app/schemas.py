@@ -1,4 +1,5 @@
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
+from urllib.parse import urlsplit
 
 
 class Credentials(BaseModel):
@@ -10,6 +11,15 @@ class EndpointCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     provider: str = "ollama"
     base_url: str = Field(min_length=8, max_length=500)
+
+    @field_validator("base_url")
+    @classmethod
+    def valid_provider_url(cls, value: str) -> str:
+        value = value.strip().rstrip("/")
+        parts = urlsplit(value)
+        if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password:
+            raise ValueError("Endpoint URL must be an HTTP(S) URL without embedded credentials")
+        return value
 
 
 class ModelUpdate(BaseModel):

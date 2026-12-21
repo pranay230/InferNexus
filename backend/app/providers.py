@@ -22,7 +22,8 @@ class OllamaProvider(InferenceProvider):
             return response.json().get("models", [])
 
     async def stream_chat(self, model: str, messages: list[dict], options: dict) -> AsyncIterator[str]:
-        async with httpx.AsyncClient(timeout=None) as client:
+        timeout = httpx.Timeout(connect=10, read=None, write=30, pool=10)
+        async with httpx.AsyncClient(timeout=timeout) as client:
             async with client.stream("POST", f"{self.base_url}/api/chat", json={"model": model, "messages": messages, "stream": True, "options": options}) as response:
                 response.raise_for_status()
                 async for line in response.aiter_lines():

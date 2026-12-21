@@ -1,3 +1,4 @@
+import asyncio
 import json
 import time
 from datetime import datetime, timezone
@@ -71,7 +72,7 @@ def register(payload: Credentials, db: Session = Depends(get_db)):
 @app.post("/api/auth/login")
 def login(payload: Credentials, db: Session = Depends(get_db)):
     user = db.scalar(select(User).where(User.email == str(payload.email).lower()))
-    if not user:
+    if not user or not user.active:
         raise HTTPException(401, "Invalid email or password")
     try:
         hasher.verify(user.password_hash, payload.password)
@@ -86,9 +87,9 @@ def me(user: User = Depends(require_user)):
 
 
 @app.get("/api/endpoints")
-def list_endpoints(_: User = Depends(require_user), db: Session = Depends(get_db)):
+def list_endpoints(user: User = Depends(require_user), db: Session = Depends(get_db)):
     rows = db.scalars(select(InferenceEndpoint).order_by(InferenceEndpoint.id)).all()
-    return [{"id": x.id, "name": x.name, "provider": x.provider, "base_url": x.base_url, "status": x.status, "enabled": x.enabled} for x in rows]
+    return [{"id": x.id, "name": x.name, "provider": x.provider, **({"base_url": x.base_url} if user.role == "admin" else {}), "status": x.status, "enabled": x.enabled} for x in rows]
 
 
 @app.post("/api/endpoints")
@@ -109,17 +110,25 @@ async def discover(endpoint_id: int, _: User = Depends(require_admin), db: Sessi
         found = await provider_for(endpoint.provider, endpoint.base_url).discover()
     except Exception as exc:
         endpoint.status = "unavailable"; endpoint.last_checked_at = datetime.now(timezone.utc); db.commit()
+        for row in db.scalars(select(Model).where(Model.endpoint_id == endpoint.id)).all():
+            row.available = False
+        db.commit()
         raise HTTPException(502, f"Provider discovery failed: {str(exc)[:200]}")
     endpoint.status = "healthy"; endpoint.last_checked_at = datetime.now(timezone.utc)
+    discovered_names = set()
     for item in found:
         name = item.get("name") or item.get("model")
         if not name: continue
+        discovered_names.add(name)
         row = db.scalar(select(Model).where(Model.endpoint_id == endpoint.id, Model.provider_model_id == name))
         details = item.get("details") or {}
         if row is None:
             row = Model(endpoint_id=endpoint.id, provider_model_id=name, display_name=name, parameter_size=details.get("parameter_size"), quantization=details.get("quantization_level"), architecture=details.get("family"), available=True)
             db.add(row)
         else: row.available = True
+    for row in db.scalars(select(Model).where(Model.endpoint_id == endpoint.id)).all():
+        if row.provider_model_id not in discovered_names:
+            row.available = False
     db.commit()
     return {"endpoint_id": endpoint.id, "status": endpoint.status, "discovered": len(found)}
 
@@ -152,8 +161,8 @@ def conversations(user: User = Depends(require_user), db: Session = Depends(get_
 
 @app.post("/api/conversations")
 def create_conversation(payload: ConversationCreate, user: User = Depends(require_user), db: Session = Depends(get_db)):
-    if payload.model_id and not db.scalar(select(Model).where(Model.id == payload.model_id, Model.approved.is_(True))):
-        raise HTTPException(404, "Approved model not found")
+    if payload.model_id and not db.scalar(select(Model).join(InferenceEndpoint).where(Model.id == payload.model_id, Model.approved.is_(True), Model.available.is_(True), InferenceEndpoint.enabled.is_(True))):
+        raise HTTPException(404, "Approved, available model not found")
     conversation = Conversation(user_id=user.id, title=payload.title[:255], model_id=payload.model_id)
     db.add(conversation); db.commit(); db.refresh(conversation)
     return {"id": conversation.id, "title": conversation.title, "model_id": conversation.model_id, "messages": []}
@@ -168,7 +177,7 @@ def owned_conversation(conversation_id: int, user: User, db: Session):
 @app.get("/api/conversations/{conversation_id}")
 def get_conversation(conversation_id: int, user: User = Depends(require_user), db: Session = Depends(get_db)):
     row = owned_conversation(conversation_id, user, db)
-    return {"id": row.id, "title": row.title, "model_id": row.model_id, "messages": [{"id": m.id, "role": m.role, "content": m.content, "created_at": m.created_at.isoformat()} for m in row.messages]}
+    return {"id": row.id, "title": row.title, "model_id": row.model_id, "messages": [{"id": m.id, "role": m.role, "content": m.content, "status": m.status, "created_at": m.created_at.isoformat()} for m in row.messages]}
 
 
 @app.delete("/api/conversations/{conversation_id}")
@@ -184,6 +193,7 @@ async def stream_chat(conversation_id: int, payload: ChatRequest, user: User = D
     endpoint = model.endpoint
     prompt = Message(conversation_id=conversation.id, role="user", content=payload.content, model_id=model.id)
     db.add(prompt)
+    conversation.model_id = model.id
     if conversation.title == "New conversation": conversation.title = payload.content[:70]
     db.commit()
     history = [{"role": m.role, "content": m.content} for m in conversation.messages if m.role in ("user", "assistant")]
@@ -206,7 +216,13 @@ async def stream_chat(conversation_id: int, payload: ChatRequest, user: User = D
             db.add(UsageEvent(user_id=user.id, model_id=model.id, message_id=answer.id, input_tokens=in_tokens, output_tokens=out_tokens, latency_ms=latency, success=True))
             db.commit()
             yield f"data: {json.dumps({'type':'done','message_id':answer.id,'usage':{'input_tokens':in_tokens,'output_tokens':out_tokens,'latency_ms':latency}})}\n\n"
+        except asyncio.CancelledError:
+            prompt.status = "cancelled"
+            db.add(UsageEvent(user_id=user.id, model_id=model.id, input_tokens=0, output_tokens=0, latency_ms=int((time.perf_counter()-started)*1000), success=False))
+            db.commit()
+            raise
         except Exception as exc:
+            prompt.status = "failed"
             db.add(UsageEvent(user_id=user.id, model_id=model.id, input_tokens=0, output_tokens=0, latency_ms=int((time.perf_counter()-started)*1000), success=False)); db.commit()
             yield f"event: error\ndata: {json.dumps({'message':str(exc)[:300]})}\n\n"
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control":"no-cache", "X-Accel-Buffering":"no"})
@@ -219,6 +235,6 @@ def dashboard(_: User = Depends(require_admin), db: Session = Depends(get_db)):
     avg_latency = db.scalar(select(func.avg(UsageEvent.latency_ms)).where(UsageEvent.success.is_(True))) or 0
     failures = db.scalar(select(func.count(UsageEvent.id)).where(UsageEvent.success.is_(False))) or 0
     models = db.scalar(select(func.count(Model.id))) or 0
-    approved = db.scalar(select(func.count(Model.id)).where(Model.approved.is_(True))) or 0
+    approved = db.scalar(select(func.count(Model.id)).join(InferenceEndpoint).where(Model.approved.is_(True), Model.available.is_(True), InferenceEndpoint.enabled.is_(True))) or 0
     endpoints = db.scalars(select(InferenceEndpoint)).all()
-    return {"registered_models": models, "approved_models": approved, "endpoints": [{"id": x.id, "name": x.name, "provider": x.provider, "status": x.status} for x in endpoints], "requests": total, "tokens": tokens, "average_latency_ms": round(avg_latency, 1), "success_rate": round((total-failures)/total*100, 1) if total else 100.0, "failures": failures}
+    return {"registered_models": models, "approved_models": approved, "endpoints": [{"id": x.id, "name": x.name, "provider": x.provider, "status": x.status} for x in endpoints], "requests": total, "tokens": tokens, "token_usage_note": "Token counts are estimates from whitespace-delimited words until provider-reported usage is available.", "average_latency_ms": round(avg_latency, 1), "success_rate": round((total-failures)/total*100, 1) if total else 100.0, "failures": failures}

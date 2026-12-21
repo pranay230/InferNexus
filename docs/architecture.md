@@ -56,7 +56,9 @@ All routes are under `/api`. Except registration and login, requests require `Au
 | `POST /conversations/{id}/messages/stream` | Persist prompt, stream provider response as SSE, persist completion and usage |
 | `GET /dashboard/summary` | Endpoint/model status and request/token/latency/success counts from PostgreSQL |
 
-Streaming returns `text/event-stream` records: `data: {"type":"delta","content":"..."}`, then `data: {"type":"done","message_id":"...","usage":{...}}`; errors use `event: error` with a JSON `data` payload.
+Endpoint URLs are returned only to administrators; regular users receive endpoint names, providers, and status. Endpoint registration accepts HTTP(S) URLs without embedded credentials. Discovery updates the availability of previously registered models as well as newly found models.
+
+Streaming returns `text/event-stream` records: `data: {"type":"delta","content":"..."}`, then `data: {"type":"done","message_id":"...","usage":{...}}`; errors use `event: error` with a JSON `data` payload. Failed and cancelled prompts retain their status in conversation history. Current token counts are whitespace-based estimates, not billing-grade values.
 
 ## Module dependencies
 
@@ -76,4 +78,4 @@ Streaming returns `text/event-stream` records: `data: {"type":"delta","content":
 
 ## Security and operations
 
-Passwords use Argon2 hashing; tokens are signed with an environment-provided secret and have an expiry. Admin-only endpoint registration and model approval are enforced server-side. Conversation access is owner-scoped. Provider URLs are administrator-controlled and should be limited to trusted internal networks in deployed environments. Do not use this initial local-account implementation as a substitute for an organization identity provider in a multi-tenant production deployment. Set a unique secret, terminate TLS at a trusted proxy, and restrict outbound provider network access.
+Passwords use Argon2 hashing; tokens are signed with an environment-provided secret and have an expiry. Admin-only endpoint registration and model approval are enforced server-side. Conversation access is owner-scoped. Provider URLs are administrator-controlled and should be limited to trusted internal networks in deployed environments. Validate and restrict outbound provider network access to reduce server-side request forgery risk. Do not use this initial local-account implementation as a substitute for an organization identity provider in a multi-tenant production deployment. Set a unique secret, terminate TLS at a trusted proxy, and restrict outbound provider network access.
