@@ -94,8 +94,6 @@ def list_endpoints(user: User = Depends(require_user), db: Session = Depends(get
 
 @app.post("/api/endpoints")
 def create_endpoint(payload: EndpointCreate, _: User = Depends(require_admin), db: Session = Depends(get_db)):
-    if payload.provider != "ollama":
-        raise HTTPException(400, "Only Ollama endpoint registration is available in this MVP")
     endpoint = InferenceEndpoint(name=payload.name, provider=payload.provider, base_url=payload.base_url.rstrip("/"))
     db.add(endpoint); db.commit(); db.refresh(endpoint)
     return {"id": endpoint.id, "name": endpoint.name, "provider": endpoint.provider, "base_url": endpoint.base_url, "status": endpoint.status}
@@ -117,7 +115,7 @@ async def discover(endpoint_id: int, _: User = Depends(require_admin), db: Sessi
     endpoint.status = "healthy"; endpoint.last_checked_at = datetime.now(timezone.utc)
     discovered_names = set()
     for item in found:
-        name = item.get("name") or item.get("model")
+        name = item.get("name") or item.get("model") or item.get("id")
         if not name: continue
         discovered_names.add(name)
         row = db.scalar(select(Model).where(Model.endpoint_id == endpoint.id, Model.provider_model_id == name))
@@ -150,7 +148,7 @@ def update_model(model_id: int, payload: ModelUpdate, _: User = Depends(require_
 @app.get("/api/admin/models")
 def admin_models(_: User = Depends(require_admin), db: Session = Depends(get_db)):
     rows = db.scalars(select(Model).order_by(Model.id.desc())).all()
-    return [{"id": x.id, "name": x.display_name, "provider_model_id": x.provider_model_id, "endpoint_id": x.endpoint_id, "approved": x.approved, "available": x.available} for x in rows]
+    return [{"id": x.id, "name": x.display_name, "provider_model_id": x.provider_model_id, "provider": x.endpoint.provider, "endpoint_id": x.endpoint_id, "approved": x.approved, "available": x.available} for x in rows]
 
 
 @app.get("/api/conversations")
@@ -205,7 +203,7 @@ async def stream_chat(conversation_id: int, payload: ChatRequest, user: User = D
         chunks = []
         try:
             adapter = provider_for(endpoint.provider, endpoint.base_url)
-            async for chunk in adapter.stream_chat(model.provider_model_id, history, {"temperature": payload.temperature, "top_p": payload.top_p, "num_predict": payload.max_tokens}):
+            async for chunk in adapter.stream_chat(model.provider_model_id, history, {"temperature": payload.temperature, "top_p": payload.top_p, "max_tokens": payload.max_tokens, "num_predict": payload.max_tokens}):
                 chunks.append(chunk)
                 yield f"data: {json.dumps({'type':'delta','content':chunk}, ensure_ascii=False)}\n\n"
             content = "".join(chunks)

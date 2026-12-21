@@ -60,7 +60,7 @@ The roadmap is ordered by user value and dependency. Each phase is a coherent pr
 This is the current product baseline and should be finished to a dependable standard before broadening scope:
 
 - Local account registration and login, secure password storage, expiring sessions, and server-side admin/user access checks.
-- Admin-managed inference endpoints, starting with working Ollama discovery and inference.
+- Admin-managed inference endpoints, with Ollama and OpenAI-compatible vLLM/SGLang discovery and inference.
 - Model catalog with metadata, availability, and explicit approval controls.
 - User-owned persistent conversations and streamed chat through the backend gateway.
 - Basic operational summary with clear provenance for measured and estimated token counts.
@@ -71,7 +71,7 @@ Foundation completion means a clean install can complete the onboarding journey,
 ### Phase 2: integrations and retrieval
 
 - A documented OpenAI-compatible inference API with scoped API keys, revocation, quotas, and usage attribution.
-- Additional provider adapters, initially vLLM and SGLang, with explicit feature/capability reporting.
+- Explicit feature/capability reporting for provider-specific differences.
 - Document upload, parsing, embeddings, retrieval, and source references in chat, with access checks carried through every stage.
 - Usage filters and exports useful for administrators and API-key owners.
 

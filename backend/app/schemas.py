@@ -12,6 +12,13 @@ class EndpointCreate(BaseModel):
     provider: str = "ollama"
     base_url: str = Field(min_length=8, max_length=500)
 
+    @field_validator("provider")
+    @classmethod
+    def supported_provider(cls, value: str) -> str:
+        if value not in {"ollama", "vllm", "sglang"}:
+            raise ValueError("Provider must be ollama, vllm, or sglang")
+        return value
+
     @field_validator("base_url")
     @classmethod
     def valid_provider_url(cls, value: str) -> str:

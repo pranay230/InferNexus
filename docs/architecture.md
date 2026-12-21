@@ -12,7 +12,7 @@ flowchart LR
   API --> Chat[Chat orchestration and usage]
   Chat --> Adapter[Inference adapter interface]
   Adapter --> Ollama[Ollama]
-  Adapter -. planned .-> VLLM[vLLM / SGLang]
+  Adapter --> VLLM[vLLM / SGLang OpenAI-compatible API]
   API --> PG[(PostgreSQL)]
 ```
 
@@ -71,7 +71,7 @@ Streaming returns `text/event-stream` records: `data: {"type":"delta","content":
 
 ## Implementation roadmap
 
-- **Phase 1 (MVP)**: local auth, endpoint/model registry, Ollama discovery, approval, streaming chat, persistence, usage and basic dashboard. Add vLLM adapter and deployment controls next.
+- **Phase 1 (MVP)**: local auth, endpoint/model registry, Ollama and OpenAI-compatible vLLM/SGLang discovery, approval, streaming chat, persistence, usage and basic dashboard. Runtime deployment controls come next.
 - **Phase 2**: Qdrant-backed ingestion/retrieval, configurable embeddings, OpenAI-compatible API keys, quotas and usage reports.
 - **Phase 3**: organizations/teams, granular RBAC, agents and tools, audit trail, Langfuse and Prometheus/Grafana integration.
 - **Phase 4**: Kubernetes deployments, GPU-aware placement, autoscaling, multi-cluster and air-gapped packaging.

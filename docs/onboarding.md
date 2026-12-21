@@ -29,7 +29,7 @@ Open the web app and choose **Create account**. The first account created in a f
 
 ## 4. Register and approve a model
 
-Open **ModelHub**, enter an endpoint name, and use `http://ollama:11434` when API and Ollama are running in the supplied Compose network. Click **Connect & discover**. For an Ollama instance running directly on the host, `http://host.docker.internal:11434` is commonly reachable from Docker Desktop; on Linux, configure host gateway networking as needed.
+Open **ModelHub**, choose a provider, enter an endpoint name and base URL, then click **Connect & discover**. Use `http://ollama:11434` for the Ollama service in the supplied Compose network. For Ollama on the host, `http://host.docker.internal:11434` is commonly reachable from Docker Desktop; on Linux, configure host gateway networking as needed. vLLM and SGLang connect through their OpenAI-compatible API; enter the runtime's HTTP base URL (the UI's default port is only a suggestion) and make sure the API container can reach it. These adapters currently target unauthenticated local runtimes.
 
 Discovered models appear in the model list. Click **Enable for users** to approve one. Only approved and available models appear in the workspace selector.
 
